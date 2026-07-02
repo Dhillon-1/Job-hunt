@@ -8993,6 +8993,542 @@ try {
   fail(`higheredjobs provider tests crashed: ${e.message}`);
 }
 
+// ── 51. PROVIDERS — JibeApply ────────────────────────────────────
+
+console.log('\n51. Provider — jibeapply');
+
+try {
+  const jibeapply = (await import(pathToFileURL(join(ROOT, 'providers/jibeapply.mjs')).href)).default;
+  const { parseJibeapplyResponse } = await import(pathToFileURL(join(ROOT, 'providers/jibeapply.mjs')).href);
+
+  if (jibeapply.id === 'jibeapply') pass('jibeapply.id is "jibeapply"');
+  else fail(`jibeapply.id is ${JSON.stringify(jibeapply.id)}`);
+
+  // detect() — /jobs path → /api/jobs
+  const hit = jibeapply.detect({ name: 'Acme', careers_url: 'https://acme.jibeapply.com/jobs?location=Germany' });
+  if (hit && hit.url === 'https://acme.jibeapply.com/api/jobs?location=Germany') {
+    pass('jibeapply.detect() rewrites /jobs → /api/jobs');
+  } else {
+    fail(`jibeapply.detect() returned ${JSON.stringify(hit)}`);
+  }
+
+  // detect() — /api/jobs already present (idempotent)
+  const hitApi = jibeapply.detect({ name: 'X', careers_url: 'https://acme.jibeapply.com/api/jobs' });
+  if (hitApi && hitApi.url === 'https://acme.jibeapply.com/api/jobs') {
+    pass('jibeapply.detect() leaves already-correct /api/jobs URL unchanged');
+  } else {
+    fail(`jibeapply.detect(api) returned ${JSON.stringify(hitApi)}`);
+  }
+
+  // detect() — null cases
+  if (jibeapply.detect({ name: 'X', careers_url: 'https://example.com/jobs' }) === null) {
+    pass('jibeapply.detect() returns null for non-jibeapply URL');
+  } else {
+    fail('jibeapply.detect() should return null for non-jibeapply URL');
+  }
+
+  // Path-spoofed: jibeapply.com in path, not host
+  if (jibeapply.detect({ name: 'Spoof', careers_url: 'https://evil.example/acme.jibeapply.com/jobs' }) === null) {
+    pass('jibeapply.detect() rejects path-spoofed URL');
+  } else {
+    fail('jibeapply.detect() must NOT detect path-spoofed URLs');
+  }
+
+  // Non-string careers_url
+  if (jibeapply.detect({ name: 'X', careers_url: 42 }) === null) {
+    pass('jibeapply.detect() returns null for non-string careers_url');
+  } else {
+    fail('jibeapply.detect() should return null for non-string careers_url');
+  }
+
+  // HTTP (non-HTTPS) must not be detected
+  if (jibeapply.detect({ name: 'X', careers_url: 'http://acme.jibeapply.com/jobs' }) === null) {
+    pass('jibeapply.detect() rejects HTTP (non-HTTPS) URL');
+  } else {
+    fail('jibeapply.detect() should reject HTTP URLs');
+  }
+
+  // parseJibeapplyResponse — normalization
+  const entry = { name: 'Acme', careers_url: 'https://acme.jibeapply.com/jobs' };
+  const sampleJson = {
+    jobs: [
+      { title: 'Senior QA', slug: 'senior-qa-berlin', city: 'Berlin', country: 'Germany', hiring_organization: 'Acme GmbH' },
+      { title: 'Backend Dev', req_id: 'REQ-123', full_location: 'Remote, Germany' },
+      { data: { title: 'Wrapped Job', slug: 'wrapped-job', city: 'Munich', country: 'Germany' } },
+      { title: '', slug: 'no-title' },          // missing title — skip
+      { title: 'No Slug' },                      // missing slug/req_id — skip
+    ],
+  };
+  const parsedJibe = parseJibeapplyResponse(sampleJson, entry);
+
+  if (parsedJibe.length === 3) pass('parseJibeapplyResponse extracts 3 valid jobs');
+  else fail(`parseJibeapplyResponse returned ${parsedJibe.length} jobs, expected 3`);
+
+  if (parsedJibe[0].url === 'https://acme.jibeapply.com/jobs/senior-qa-berlin') {
+    pass('parseJibeapplyResponse builds URL from origin + /jobs/ + slug');
+  } else {
+    fail(`row 0 url = ${JSON.stringify(parsedJibe[0].url)}`);
+  }
+
+  if (parsedJibe[0].location === 'Berlin, Germany') {
+    pass('parseJibeapplyResponse builds location from city/country');
+  } else {
+    fail(`row 0 location = ${JSON.stringify(parsedJibe[0].location)}`);
+  }
+
+  if (parsedJibe[0].company === 'Acme GmbH') {
+    pass('parseJibeapplyResponse uses hiring_organization when present');
+  } else {
+    fail(`row 0 company = ${JSON.stringify(parsedJibe[0].company)}`);
+  }
+
+  if (parsedJibe[1].url.includes('REQ-123') && parsedJibe[1].location === 'Remote, Germany') {
+    pass('parseJibeapplyResponse uses req_id and full_location');
+  } else {
+    fail(`row 1 = ${JSON.stringify(parsedJibe[1])}`);
+  }
+
+  if (parsedJibe[2].title === 'Wrapped Job') {
+    pass('parseJibeapplyResponse unwraps item.data');
+  } else {
+    fail(`row 2 title = ${JSON.stringify(parsedJibe[2].title)}`);
+  }
+
+  // parseJibeapplyResponse — falls back to entry.name when hiring_organization missing
+  const noOrg = parseJibeapplyResponse({ jobs: [{ title: 'Dev', slug: 'dev', city: 'Berlin', country: 'Germany' }] }, entry);
+  if (noOrg[0].company === 'Acme') {
+    pass('parseJibeapplyResponse falls back to entry.name when hiring_organization missing');
+  } else {
+    fail(`fallback company = ${JSON.stringify(noOrg[0].company)}`);
+  }
+
+  // parseJibeapplyResponse — empty input
+  if (parseJibeapplyResponse({}, entry).length === 0) pass('parseJibeapplyResponse({}) → empty result');
+  else fail('parseJibeapplyResponse({}) should be empty');
+
+  // parseJibeapplyResponse — falls back to entry.api's origin when careers_url
+  // can't be parsed, so job URLs stay absolute instead of degrading to "/jobs/<slug>"
+  const malformedCareersEntry = { name: 'Widget Co', careers_url: 'jobs.widgetco.com', api: 'https://jobs.widgetco.com/api/jobs' };
+  const apiOriginFallback = parseJibeapplyResponse({ jobs: [{ title: 'Dev', slug: 'dev-1' }] }, malformedCareersEntry);
+  if (apiOriginFallback[0]?.url === 'https://jobs.widgetco.com/jobs/dev-1') {
+    pass('parseJibeapplyResponse falls back to entry.api origin for a malformed careers_url');
+  } else {
+    fail(`parseJibeapplyResponse api-origin fallback: url = ${JSON.stringify(apiOriginFallback[0]?.url)}`);
+  }
+
+  // parseJibeapplyResponse — null/undefined entries in jobs must be skipped, not crash
+  const sparseJson = { jobs: [null, undefined, { title: 'Real Job', slug: 'real-job' }] };
+  try {
+    const parsedSparse = parseJibeapplyResponse(sparseJson, entry);
+    if (parsedSparse.length === 1 && parsedSparse[0].title === 'Real Job') {
+      pass('parseJibeapplyResponse skips null/undefined entries without crashing');
+    } else {
+      fail(`parseJibeapplyResponse sparse result = ${JSON.stringify(parsedSparse)}`);
+    }
+  } catch (e3) {
+    fail(`parseJibeapplyResponse should not throw on null/undefined entries: ${e3.message}`);
+  }
+
+  // fetch() pagination — 2 pages
+  let pageRequests = 0;
+  const fetchedJibe = await jibeapply.fetch(entry, {
+    transport: 'http',
+    fetchText: async () => { throw new Error('fetchText not expected'); },
+    fetchJson: async (url) => {
+      pageRequests++;
+      const u = new URL(url);
+      const page = parseInt(u.searchParams.get('page') || '1', 10);
+      if (page === 1) {
+        return { totalCount: 15, count: 10, jobs: Array.from({ length: 10 }, (_, i) => ({ title: `Job ${i}`, slug: `job-${i}` })) };
+      }
+      return { totalCount: 15, count: 10, jobs: Array.from({ length: 5 }, (_, i) => ({ title: `Job p2-${i}`, slug: `job-p2-${i}` })) };
+    },
+  });
+  if (pageRequests === 2 && fetchedJibe.length === 15) {
+    pass('jibeapply.fetch() paginates across 2 pages (10+5=15)');
+  } else {
+    fail(`jibeapply fetch pagination: requests=${pageRequests}, total=${fetchedJibe.length} (expected 2/15)`);
+  }
+
+  // fetch() pagination cap — an inflated totalCount must not trigger unbounded
+  // concurrent requests (MAX_PAGES = 50 in providers/jibeapply.mjs), and
+  // hitting the cap must be visible (console.error), not silent.
+  let hugeRequests = 0;
+  const jibeCapWarnings = [];
+  const originalConsoleError = console.error;
+  console.error = (msg) => jibeCapWarnings.push(msg);
+  let fetchedHuge;
+  try {
+    fetchedHuge = await jibeapply.fetch(entry, {
+      transport: 'http',
+      fetchText: async () => { throw new Error('fetchText not expected'); },
+      fetchJson: async () => {
+        hugeRequests++;
+        return { totalCount: 1_000_000, count: 10, jobs: Array.from({ length: 10 }, (_, i) => ({ title: `Job ${i}`, slug: `job-${i}` })) };
+      },
+    });
+  } finally {
+    console.error = originalConsoleError;
+  }
+  if (hugeRequests === 50 && fetchedHuge.length === 500) {
+    pass('jibeapply.fetch() caps pagination at MAX_PAGES despite an inflated totalCount');
+  } else {
+    fail(`jibeapply fetch pagination cap: requests=${hugeRequests}, total=${fetchedHuge.length} (expected 50/500)`);
+  }
+  if (jibeCapWarnings.some(w => /has more postings than max_pages allows/.test(w))) {
+    pass('jibeapply.fetch() warns (console.error) when the cap truncates real results');
+  } else {
+    fail(`jibeapply fetch cap: expected a truncation warning, got ${JSON.stringify(jibeCapWarnings)}`);
+  }
+
+  // fetch() pagination cap — entry.max_pages raises the cap for a genuinely
+  // large tenant (e.g. a Workday-scale Deutsche Bank equivalent on JibeApply)
+  let overriddenRequests = 0;
+  const bigEntry = { name: 'BigCo', careers_url: 'https://bigco.jibeapply.com/jobs', max_pages: 80 };
+  const fetchedOverridden = await jibeapply.fetch(bigEntry, {
+    transport: 'http',
+    fetchText: async () => { throw new Error('fetchText not expected'); },
+    fetchJson: async () => {
+      overriddenRequests++;
+      return { totalCount: 1_000_000, count: 10, jobs: Array.from({ length: 10 }, (_, i) => ({ title: `Job ${i}`, slug: `job-${i}` })) };
+    },
+  });
+  if (overriddenRequests === 80 && fetchedOverridden.length === 800) {
+    pass('jibeapply.fetch() honors entry.max_pages to raise the cap above the default');
+  } else {
+    fail(`jibeapply fetch max_pages override: requests=${overriddenRequests}, total=${fetchedOverridden.length} (expected 80/800)`);
+  }
+
+  // entry.max_pages is itself capped (MAX_PAGES_CAP = 500) — an absurd override
+  // can't turn this into an unbounded scan either
+  let cappedOverrideRequests = 0;
+  const absurdEntry = { name: 'AbsurdCo', careers_url: 'https://absurdco.jibeapply.com/jobs', max_pages: 100_000 };
+  const fetchedAbsurd = await jibeapply.fetch(absurdEntry, {
+    transport: 'http',
+    fetchText: async () => { throw new Error('fetchText not expected'); },
+    fetchJson: async () => {
+      cappedOverrideRequests++;
+      return { totalCount: 10_000_000, count: 10, jobs: Array.from({ length: 10 }, (_, i) => ({ title: `Job ${i}`, slug: `job-${i}` })) };
+    },
+  });
+  if (cappedOverrideRequests === 500 && fetchedAbsurd.length === 5000) {
+    pass('jibeapply.fetch() caps an absurd entry.max_pages at MAX_PAGES_CAP');
+  } else {
+    fail(`jibeapply fetch max_pages hard cap: requests=${cappedOverrideRequests}, total=${fetchedAbsurd.length} (expected 500/5000)`);
+  }
+
+  // fetch() pagination — a failure on a later page returns the jobs gathered
+  // so far instead of discarding everything (sequential, not Promise.all),
+  // and the failure itself is visible (console.error), not silent.
+  let flakyRequests = 0;
+  const jibeFlakyWarnings = [];
+  console.error = (msg) => jibeFlakyWarnings.push(msg);
+  let fetchedFlaky;
+  try {
+    fetchedFlaky = await jibeapply.fetch(entry, {
+      transport: 'http',
+      fetchText: async () => { throw new Error('fetchText not expected'); },
+      fetchJson: async (url) => {
+        flakyRequests++;
+        const u = new URL(url);
+        const page = parseInt(u.searchParams.get('page') || '1', 10);
+        if (page === 3) throw new Error('HTTP 503');
+        return { totalCount: 40, count: 10, jobs: Array.from({ length: 10 }, (_, i) => ({ title: `Job p${page}-${i}`, slug: `job-p${page}-${i}` })) };
+      },
+    });
+  } finally {
+    console.error = originalConsoleError;
+  }
+  if (flakyRequests === 3 && fetchedFlaky.length === 20) {
+    pass('jibeapply.fetch() returns partial results when a later page fails');
+  } else {
+    fail(`jibeapply fetch partial failure: requests=${flakyRequests}, total=${fetchedFlaky.length} (expected 3/20)`);
+  }
+  if (jibeFlakyWarnings.some(w => /page \d+ fetch failed/.test(w))) {
+    pass('jibeapply.fetch() warns (console.error) when a page fetch fails mid-pagination');
+  } else {
+    fail(`jibeapply fetch page failure: expected a fetch-failed warning, got ${JSON.stringify(jibeFlakyWarnings)}`);
+  }
+
+  // fetch() with explicit entry.api (non-jibeapply.com host)
+  let explicitApiUrl = null;
+  const brandedEntry = { name: 'Widget Co', careers_url: 'https://jobs.widgetco.com/jobs', api: 'https://jobs.widgetco.com/api/jobs?internal=false' };
+  await jibeapply.fetch(brandedEntry, {
+    transport: 'http',
+    fetchText: async () => { throw new Error('fetchText not expected'); },
+    fetchJson: async (url) => { explicitApiUrl = url; return { totalCount: 3, count: 3, jobs: [{ title: 'Dev', slug: 'dev-1' }] }; },
+  });
+  if (explicitApiUrl && explicitApiUrl.startsWith('https://jobs.widgetco.com/api/jobs')) {
+    pass('jibeapply.fetch() uses entry.api for non-jibeapply.com hosts');
+  } else {
+    fail(`jibeapply.fetch() with entry.api called url=${JSON.stringify(explicitApiUrl)}`);
+  }
+
+  // fetch() with entry.api — iCIMS-hosted JibeApply pattern: count === totalCount but jobs.length < count
+  let brandedRequests = 0;
+  const fetchedBranded = await jibeapply.fetch(brandedEntry, {
+    transport: 'http',
+    fetchText: async () => { throw new Error('fetchText not expected'); },
+    fetchJson: async (url) => {
+      brandedRequests++;
+      const u = new URL(url);
+      const page = parseInt(u.searchParams.get('page') || '1', 10);
+      // count === totalCount (iCIMS-hosted pattern), jobs only has page-worth of items
+      if (page === 1) return { totalCount: 15, count: 15, jobs: Array.from({ length: 10 }, (_, i) => ({ title: `J${i}`, slug: `j-${i}` })) };
+      return { totalCount: 15, count: 15, jobs: Array.from({ length: 5 }, (_, i) => ({ title: `J2-${i}`, slug: `j2-${i}` })) };
+    },
+  });
+  if (brandedRequests === 2 && fetchedBranded.length === 15) {
+    pass('jibeapply.fetch() paginates when count===totalCount but jobs.length < count');
+  } else {
+    fail(`jibeapply fetch iCIMS pattern: requests=${brandedRequests}, total=${fetchedBranded.length} (expected 2/15)`);
+  }
+
+  // fetch() throws when both entry.api is HTTP and careers_url is non-jibeapply.com
+  // (no valid API URL can be derived from either source)
+  try {
+    await jibeapply.fetch({ name: 'X', careers_url: 'https://jobs.example.com/jobs', api: 'http://evil.com/api/jobs' }, {
+      fetchText: async () => '', fetchJson: async () => { throw new Error('should not reach'); },
+    });
+    fail('jibeapply.fetch() should throw when no valid API URL can be derived');
+  } catch (e2) {
+    if (/cannot derive API URL/i.test(e2.message)) pass('jibeapply.fetch() throws when HTTP entry.api and non-jibeapply careers_url');
+    else fail(`jibeapply.fetch() wrong error: ${e2.message}`);
+  }
+
+} catch (e) {
+  fail(`jibeapply provider tests crashed: ${e.message}`);
+}
+
+// ── 52. INTERVIEW SESSION PRODUCER (#956 / #1242 contract) ──────
+
+console.log('\n52. Interview session producer (#1242 transcript contract)');
+
+// Scaffold is system-owned and MUST ship (tracked) so the updater can deliver it.
+for (const f of ['interview-prep/sessions/.gitkeep', 'interview-prep/sessions/README.md']) {
+  if (!fileExists(f)) {
+    fail(`Missing session scaffold: ${f}`);
+  } else if (run('git', ['ls-files', f])) {
+    pass(`Session scaffold shipped (tracked): ${f}`);
+  } else {
+    fail(`Session scaffold exists but is NOT tracked (won't ship): ${f}`);
+  }
+}
+
+// Real session files contain real names/companies — they MUST be gitignored.
+{
+  const real = 'interview-prep/sessions/acme-corp-instructional-designer-behavioral-2026-06-01.md';
+  if (run('git', ['check-ignore', real])) {
+    pass('Real session files are gitignored (PII never committed)');
+  } else {
+    fail(`Real session file is NOT gitignored: ${real}`);
+  }
+}
+
+// ...but the scaffold itself must be force-included past that ignore rule.
+for (const f of ['interview-prep/sessions/.gitkeep', 'interview-prep/sessions/README.md']) {
+  if (run('git', ['check-ignore', f])) {
+    fail(`Session scaffold is gitignored (won't ship): ${f}`);
+  } else {
+    pass(`Session scaffold is force-included past the ignore rule: ${f}`);
+  }
+}
+
+// The scaffold must be in SYSTEM_PATHS (the updater delivers/refreshes it).
+{
+  const updater = readFile('update-system.mjs');
+  const sysBlock = (updater.match(/SYSTEM_PATHS\s*=\s*\[([\s\S]*?)\]/) || [, ''])[1];
+  for (const p of ['interview-prep/sessions/.gitkeep', 'interview-prep/sessions/README.md']) {
+    if (sysBlock.includes(`'${p}'`)) {
+      pass(`Session scaffold in SYSTEM_PATHS: ${p}`);
+    } else {
+      fail(`Session scaffold NOT in SYSTEM_PATHS (won't update): ${p}`);
+    }
+  }
+  // Never ship the directory itself — that would let an update wipe user sessions.
+  if (sysBlock.includes("'interview-prep/sessions/'")) {
+    fail("interview-prep/sessions/ dir is in SYSTEM_PATHS — an update could overwrite user sessions");
+  } else {
+    pass('interview-prep/sessions/ dir is NOT a SYSTEM_PATHS entry (user sessions safe)');
+  }
+}
+
+// Both producers must document writing a session transcript with competency tags.
+for (const mode of ['modes/interview/debrief.md', 'modes/interview/practice.md']) {
+  const body = readFile(mode);
+  if (body.includes('interview-prep/sessions/')) {
+    pass(`${mode} writes to interview-prep/sessions/`);
+  } else {
+    fail(`${mode} does not write a session transcript (producer missing)`);
+  }
+  if (body.includes('<!-- competency:')) {
+    pass(`${mode} emits the competency tag`);
+  } else {
+    fail(`${mode} does not emit the <!-- competency: --> tag`);
+  }
+}
+
+// The README is the consumer contract — it must document speaker labels + tag format.
+if (!fileExists('interview-prep/sessions/README.md')) {
+  fail('sessions/README.md missing — cannot verify the consumer contract');
+} else {
+  const readme = readFile('interview-prep/sessions/README.md');
+  if (readme.includes('**Interviewer:**') && readme.includes('**Candidate:**')) {
+    pass('sessions/README documents Interviewer/Candidate speaker labels');
+  } else {
+    fail('sessions/README missing speaker-label contract');
+  }
+  if (readme.includes('<!-- competency:')) {
+    pass('sessions/README documents the competency tag format');
+  } else {
+    fail('sessions/README missing competency tag format');
+  }
+}
+
+// ── match-star.mjs — fixture story-bank + top match assertion ───────────────
+
+console.log('\n🧪 Testing match-star.mjs keyword scorer...');
+
+try {
+  // Import the real production functions — tests exercise actual implementation
+  const { parseStories, tokenize, score } = await import(pathToFileURL(join(ROOT, 'match-star.mjs')).href);
+
+  // Inline fixture: two stories with distinct competency tags
+  const FIXTURE_MD = `
+### [Leadership] Led cross-functional rollout under deadline
+
+**Source:** Work
+**S (Situation):** Our team had 3 weeks to ship a platform migration affecting 6 departments.
+**T (Task):** I was asked to coordinate across engineering, ops, and comms with no formal authority.
+**A (Action):** I mapped dependencies, ran daily standups, and escalated blockers to leadership.
+**R (Result):** Shipped on time, zero downtime, positive feedback from all department leads.
+**Reflection:** Influence without authority is the real skill.
+**Best for questions about:** leadership, project management, cross-functional collaboration, deadline pressure
+
+### [Conflict] Resolved a data pipeline disagreement with a senior engineer
+
+**Source:** Work
+**S (Situation):** A senior engineer wanted to rewrite our ETL in Spark; I thought it was premature.
+**T (Task):** Present my case without creating a political problem.
+**A (Action):** I pulled query benchmarks and showed the bottleneck was upstream, not the pipeline itself.
+**R (Result):** Team agreed to a targeted fix; saved 6 weeks of rewrite work.
+**Reflection:** Data beats seniority.
+**Best for questions about:** conflict resolution, disagreement, data-driven decision making, stakeholder management
+`.trim();
+
+  const stories = parseStories(FIXTURE_MD);
+
+  if (stories.length === 2) {
+    pass('match-star fixture: parseStories returns 2 stories');
+  } else {
+    fail(`match-star fixture: expected 2 stories, got ${stories.length}`);
+  }
+
+  // Leadership question → should match story[0] (leadership/deadline tags)
+  const leadershipQ = tokenize('Tell me about a time you led a project under deadline pressure');
+  const leadershipScores = stories.map(s => score(s, leadershipQ, []));
+  if (leadershipScores[0] > leadershipScores[1]) {
+    pass('match-star scorer: leadership question surfaces the leadership story first');
+  } else {
+    fail(`match-star scorer: leadership question picked wrong story (scores: ${leadershipScores})`);
+  }
+
+  // Conflict question → should match story[1] (conflict/disagreement tags)
+  const conflictQ = tokenize('Describe a conflict or disagreement with a colleague');
+  const conflictScores = stories.map(s => score(s, conflictQ, []));
+  if (conflictScores[1] > conflictScores[0]) {
+    pass('match-star scorer: conflict question surfaces the conflict story first');
+  } else {
+    fail(`match-star scorer: conflict question picked wrong story (scores: ${conflictScores})`);
+  }
+
+  // Tag-match weight (3) should outweigh body-match weight (1) for a tag-exact token
+  const tagExactQ = tokenize('stakeholder management');
+  const tagExactScores = stories.map(s => score(s, tagExactQ, []));
+  if (tagExactScores[1] >= 6) {
+    pass('match-star scorer: tag-exact match yields ≥ 6 points (3 per token × 2 tokens)');
+  } else {
+    fail(`match-star scorer: tag-exact match score too low (got ${tagExactScores[1]})`);
+  }
+
+  // match-star.mjs file must exist (existsSync-guarded in the script itself)
+  if (existsSync(join(ROOT, 'match-star.mjs'))) {
+    pass('match-star.mjs: file present in repo root');
+  } else {
+    fail('match-star.mjs: file missing from repo root');
+  }
+
+} catch (e) {
+  fail(`match-star tests crashed: ${e.message}`);
+}
+
+// ── PREPARE-APPLICATION — ATS AUTO-FILL CONTRACT ────────────────
+
+console.log('\n prepare-application: ATS auto-fill contract');
+
+try {
+  const src = readFile('prepare-application.mjs');
+
+  // Must not make any network requests
+  if (!/\bfetch\s*\(/.test(src) && !/https?\.request/.test(src) && !/createConnection/.test(src)) {
+    pass('prepare-application.mjs makes no network requests');
+  } else {
+    fail('prepare-application.mjs calls a network API — must be prefill-only, no POST');
+  }
+
+  // Must have concrete handler functions for all three ATS
+  for (const fn of ['buildGreenhouseFields', 'buildAshbyFields', 'buildLeverFields']) {
+    if (new RegExp(`function ${fn}`).test(src)) {
+      pass(`prepare-application.mjs defines ${fn}`);
+    } else {
+      fail(`prepare-application.mjs missing concrete handler: ${fn}`);
+    }
+  }
+
+  // Must read config/profile.yml
+  if (/config\/profile\.yml/.test(src)) {
+    pass('prepare-application.mjs reads config/profile.yml');
+  } else {
+    fail('prepare-application.mjs does not read config/profile.yml');
+  }
+
+  // Must restrict PDF to output/ directory
+  if (/output[^'"`\n]*startsWith|startsWith.*output/.test(src)) {
+    pass('prepare-application.mjs restricts PDF path to output/');
+  } else {
+    fail('prepare-application.mjs missing output/ directory restriction for --pdf');
+  }
+
+  // Must enforce https-only
+  if (/protocol.*https:|https:.*protocol/.test(src)) {
+    pass('prepare-application.mjs enforces https-only URLs');
+  } else {
+    fail('prepare-application.mjs missing https enforcement');
+  }
+
+  // Must not reference old script name
+  if (!/submit-resume/.test(src)) {
+    pass('prepare-application.mjs does not reference old submit-resume name');
+  } else {
+    fail('prepare-application.mjs still references submit-resume');
+  }
+
+  // package.json must expose prepare:application, not submit:resume
+  const pkg = readFile('package.json');
+  if (/prepare.application.*prepare-application\.mjs/.test(pkg)) {
+    pass('package.json exposes prepare:application script');
+  } else {
+    fail('package.json missing prepare:application script pointing to prepare-application.mjs');
+  }
+  if (!/submit.resume/.test(pkg)) {
+    pass('package.json does not reference removed submit-resume.mjs');
+  } else {
+    fail('package.json still references removed submit-resume.mjs');
+  }
+} catch (e) {
+  fail(`prepare-application contract check crashed: ${e.message}`);
+}
+
 // ── SUMMARY ─────────────────────────────────────────────────────
 
 console.log('\n' + '='.repeat(50));
