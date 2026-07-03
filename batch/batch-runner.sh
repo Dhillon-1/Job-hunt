@@ -148,6 +148,7 @@ if [[ -z "$MODEL" && -f "$PROFILE_FILE" ]]; then
   raw_tier=$(grep -m1 '^spend_tier:' "$PROFILE_FILE" 2>/dev/null \
     | sed 's/spend_tier:[[:space:]]*//' \
     | sed 's/#.*//' \
+    | tr '[:upper:]' '[:lower:]' \
     | tr -d '"'"'"'[:space:]' || true)
   case "${raw_tier:-standard}" in
     economy)

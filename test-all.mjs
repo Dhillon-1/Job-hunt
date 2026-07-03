@@ -3821,7 +3821,7 @@ try {
     env,
     stdio: ['pipe', 'pipe', 'pipe'],
   }) || '';
-  const state = readFileSync(join(batchDir, 'batch-state.tsv'), 'utf-8').trim().split('\n');
+  const state = readFileSync(join(batchDir, 'batch-state.tsv'), 'utf-8').trim().split(/\r?\n/);
   const first = state[1]?.split('\t') || [];
 
   if (state.length === 2 && first[0] === '1' && first[2] === 'paused_rate_limit' && first[8] === '0') {
