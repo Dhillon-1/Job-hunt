@@ -127,6 +127,7 @@ const SYSTEM_PATHS = [
   'detect-reposts.mjs',
   'process-quality.mjs',
   'process-quality.test.mjs',
+  'tracker-sync-check.mjs',
   'followup-cadence.mjs',
   'followup-cadence.test.mjs',
   'agent-inbox.mjs',
