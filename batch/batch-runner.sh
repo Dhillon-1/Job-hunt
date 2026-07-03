@@ -141,28 +141,54 @@ fi
 # Read spend_tier if --model was not passed explicitly on the command line.
 # economy → Haiku (cheapest), standard → Sonnet (default), premium → Opus.
 PROFILE_FILE="$PROJECT_DIR/config/profile.yml"
-HAIKU_MODEL="claude-3-5-haiku-latest"
+HAIKU_MODEL="claude-3-5-haiku-20241022"
 HAIKU_GATE="false"  # true when tier warrants a Haiku pre-screen pass
+PRESCREEN_THRESHOLD="3.0"
 
-if [[ -z "$MODEL" && -f "$PROFILE_FILE" ]]; then
-  raw_tier=$(grep -m1 '^spend_tier:' "$PROFILE_FILE" 2>/dev/null \
-    | sed 's/spend_tier:[[:space:]]*//' \
+if [[ -f "$PROFILE_FILE" ]]; then
+  # Parse optional pre-screen configuration
+  raw_prescreen=$(grep -m1 '^batch_prescreen:' "$PROFILE_FILE" 2>/dev/null \
+    | sed 's/batch_prescreen:[[:space:]]*//' \
     | sed 's/#.*//' \
     | tr '[:upper:]' '[:lower:]' \
     | tr -d '"'"'"'[:space:]' || true)
-  case "${raw_tier:-standard}" in
-    economy)
-      MODEL="$HAIKU_MODEL"
-      ;;
-    premium)
-      MODEL="claude-opus-4-6"
-      HAIKU_GATE="true"
-      ;;
-    *)  # standard or unrecognized / missing
-      MODEL="claude-sonnet-4-6"
-      HAIKU_GATE="true"
-      ;;
-  esac
+
+  raw_threshold=$(grep -m1 '^batch_prescreen_threshold:' "$PROFILE_FILE" 2>/dev/null \
+    | sed 's/batch_prescreen_threshold:[[:space:]]*//' \
+    | sed 's/#.*//' \
+    | tr -d '"'"'"'[:space:]' || true)
+
+  if is_decimal_number "$raw_threshold"; then
+    PRESCREEN_THRESHOLD="$raw_threshold"
+  fi
+
+  # Determine spend tier and set default model if --model not passed explicitly
+  if [[ -z "$MODEL" ]]; then
+    raw_tier=$(grep -m1 '^spend_tier:' "$PROFILE_FILE" 2>/dev/null \
+      | sed 's/spend_tier:[[:space:]]*//' \
+      | sed 's/#.*//' \
+      | tr '[:upper:]' '[:lower:]' \
+      | tr -d '"'"'"'[:space:]' || true)
+    case "${raw_tier:-standard}" in
+      economy)
+        MODEL="$HAIKU_MODEL"
+        ;;
+      premium)
+        MODEL="claude-opus-4-6"
+        if [[ "$raw_prescreen" == "true" ]]; then
+          HAIKU_GATE="true"
+        fi
+        ;;
+      *)  # standard or unrecognized / missing
+        MODEL="claude-sonnet-4-6"
+        if [[ "$raw_prescreen" == "true" ]]; then
+          HAIKU_GATE="true"
+        fi
+        ;;
+    esac
+  elif [[ "$raw_prescreen" == "true" && "$MODEL" != "$HAIKU_MODEL" ]]; then
+    HAIKU_GATE="true"
+  fi
 fi
 
 
@@ -522,14 +548,14 @@ process_offer() {
       gate_score=$(tail -5 "$haiku_log" \
         | grep -oE '"score"[[:space:]]*:[[:space:]]*[0-9]+(\.[0-9]+)?' \
         | grep -oE '[0-9]+(\.[0-9]+)?' | tail -1 || true)
-      if is_decimal_number "$gate_score" && awk -v s="$gate_score" 'BEGIN{exit !(s < 3.0)}'; then
-        echo "    ⚡ Pre-screen score $gate_score < 3.0 — using Haiku report, skipping $MODEL."
+      if is_decimal_number "$gate_score" && awk -v s="$gate_score" -v t="$PRESCREEN_THRESHOLD" 'BEGIN{exit !(s < t)}'; then
+        echo "    ⚡ Pre-screen score $gate_score < $PRESCREEN_THRESHOLD — using Haiku report, skipping $MODEL."
         # Promote haiku log as the main log; mark with economy-gate note
         cp "$haiku_log" "$log_file"
-        printf '\n\n[Haiku pre-screen gate: score=%s < 3.0; main model skipped]\n' "$gate_score" >> "$log_file"
+        printf '\n\n[Haiku pre-screen gate: score=%s < %s; main model skipped]\n' "$gate_score" "$PRESCREEN_THRESHOLD" >> "$log_file"
         use_main_model=false
       else
-        echo "    ✅ Pre-screen score ${gate_score:-?} >= 3.0 — running $MODEL."
+        echo "    ✅ Pre-screen score ${gate_score:-?} >= $PRESCREEN_THRESHOLD — running $MODEL."
       fi
     else
       echo "    ⚠️  Haiku gate failed (exit $haiku_exit); proceeding with $MODEL."

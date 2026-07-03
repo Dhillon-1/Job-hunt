@@ -160,11 +160,18 @@ cover_letter:
 #   standard → claude-sonnet-4-6          (~$0.05–0.15 / evaluation)
 #   premium  → claude-opus-4-6            (~$0.20–0.50 / evaluation)
 #
-# Standard and premium also apply a cheap Haiku pre-screen gate in batch mode:
-# a Haiku worker scores each offer first; only offers scoring >= 3.0 are
-# forwarded to the main model, saving tokens on obvious mismatches.
+# Standard and premium can also apply a cheap Haiku pre-screen gate in batch mode
+# if enabled: a Haiku worker scores each offer first; only offers scoring
+# >= threshold are forwarded to the main model, saving tokens on obvious mismatches.
 #
 # Omitting this key (or leaving it commented out) is equivalent to "standard".
 #
 spend_tier: standard  # economy | standard | premium
 
+# Opt-in cheap Haiku pre-screen gate for standard and premium tiers in batch mode.
+# If true, runs a fast Haiku scoring pass before evaluating with the main model.
+# batch_prescreen: false
+
+# Score threshold for the pre-screen gate (default: 3.0). Offers scoring below
+# this threshold skip the main model evaluation.
+# batch_prescreen_threshold: 3.0
