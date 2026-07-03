@@ -141,7 +141,7 @@ fi
 # Read spend_tier if --model was not passed explicitly on the command line.
 # economy → Haiku (cheapest), standard → Sonnet (default), premium → Opus.
 PROFILE_FILE="$PROJECT_DIR/config/profile.yml"
-HAIKU_MODEL="claude-3-5-haiku-20241022"
+HAIKU_MODEL="claude-haiku-4-5"
 HAIKU_GATE="false"  # true when tier warrants a Haiku pre-screen pass
 PRESCREEN_THRESHOLD="3.0"
 

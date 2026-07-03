@@ -107,6 +107,6 @@ Configure your preferred spend tier in `config/profile.yml`.
 
 | `spend_tier` | Claude model | Extended thinking | Batch pre-screen gate |
 |---|---|---|---|
-| `economy` | `claude-3-5-haiku-20241022` | — | — (already cheapest) |
+| `economy` | `claude-haiku-4-5` | — | — (already cheapest) |
 | `standard` | `claude-sonnet-4-6` | off | Haiku gate → Sonnet |
 | `premium` | `claude-opus-4-6` | adaptive | Haiku gate → Opus |

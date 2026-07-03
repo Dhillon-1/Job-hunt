@@ -156,7 +156,7 @@ cover_letter:
 # Controls which Claude model is used for batch and pipeline evaluations.
 # Set once at onboarding; can be changed here at any time.
 #
-#   economy  → claude-3-5-haiku-latest   (~$0.01–0.03 / evaluation)
+#   economy  → claude-haiku-4-5           (~$0.01–0.03 / evaluation)
 #   standard → claude-sonnet-4-6          (~$0.05–0.15 / evaluation)
 #   premium  → claude-opus-4-6            (~$0.20–0.50 / evaluation)
 #
