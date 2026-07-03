@@ -129,6 +129,8 @@ const SYSTEM_PATHS = [
   'process-quality.test.mjs',
   'followup-cadence.mjs',
   'followup-cadence.test.mjs',
+  'invite-match.mjs',
+  'invite-match.test.mjs',
   'agent-inbox.mjs',
   'gemini-eval.mjs',
   'ollama-eval.mjs',
