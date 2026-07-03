@@ -7,8 +7,20 @@
  * Tests: syntax, scripts, dashboard, data contract, personal data, paths.
  *
  * Usage:
- *   node test-all.mjs           # Run all tests
- *   node test-all.mjs --quick   # Skip dashboard build (faster)
+ *   node test-all.mjs                        # Run all tests
+ *   node test-all.mjs --quick                # Skip dashboard build (faster)
+ *   node test-all.mjs --only <substring>      # Run ONLY discovered tests/**\/*.test.mjs
+ *                                             # files whose path contains <substring>
+ *                                             # (e.g. --only providers/themuse).
+ *
+ *   LOUD WARNING: `--only` runs ONLY discovered tests/ files — every inline
+ *   core section above (syntax, scripts, dashboard, data contract, personal
+ *   data, paths, etc.) is SKIPPED. A green `--only` run is NOT a green
+ *   suite. Always run the full suite (no flags) before pushing.
+ *
+ * Provider tests live in tests/providers/{name}.test.mjs and are
+ * auto-discovered — no registration needed. To add a test for a new
+ * provider, create that one file; do not add a section to this file.
  */
 
 
@@ -5351,6 +5363,21 @@ try {
   }
 } catch (e) {
   fail(`_http.mjs error message tests crashed: ${e.message}`);
+}
+
+console.log('\nTest layout guard (provider tests live in tests/providers/)');
+try {
+  const src = readFileSync(join(ROOT, 'test-all.mjs'), 'utf-8');
+  // Split markers so this guard never matches its own source.
+  const emDash = 'Provider ' + '—';
+  const hyphen = 'Provider ' + '- ';
+  if (!src.includes(emDash) && !src.includes(hyphen)) {
+    pass('no provider sections re-added to test-all.mjs');
+  } else {
+    fail('provider test section found in test-all.mjs — add a tests/providers/{name}.test.mjs file instead (auto-discovered, no registration)');
+  }
+} catch (e) {
+  fail(`test layout guard: ${e.message}`);
 }
 
 await runDiscovered();
