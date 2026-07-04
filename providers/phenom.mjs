@@ -109,7 +109,7 @@ export function parseRefineSearch(json, cfg) {
     rows.push({
       id,
       title,
-      url: `${cfg.origin}/${cfg.urlPrefix}/job/${id}/${slugify(title)}`,
+      url: `${cfg.origin}/${cfg.urlPrefix}/job/${encodeURIComponent(id)}/${slugify(title)}`,
       location: jobLocation(job),
       postedAt: parsePhenomDate(job.postedDate || job.dateCreated),
     });
@@ -131,7 +131,13 @@ export default {
   detect(entry) {
     const url = entry.api || entry.careers_url || '';
     if (typeof url !== 'string') return null;
-    if (/\.phenompeople\.com/i.test(url)) return { url };
+    let hostname;
+    try {
+      hostname = new URL(url).hostname;
+    } catch {
+      return null;
+    }
+    if (/(?:^|\.)phenompeople\.com$/i.test(hostname)) return { url };
     return null;
   },
 
@@ -147,34 +153,40 @@ export default {
 
     for (let page = 0; page < maxPages; page++) {
       if (page > 0) await wait(PAGE_DELAY_MS);
-      const json = await ctx.fetchJson(cfg.widgetsApi, {
-        method: 'POST',
-        redirect: 'error',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({
-          lang: cfg.lang,
-          deviceType: 'desktop',
-          country: cfg.country,
-          pageName: 'search-results',
-          ddoKey: 'refineSearch',
-          sortBy: '',
-          subsearch: '',
-          from: page * PAGE_SIZE,
-          jobs: true,
-          counts: true,
-          all_fields: ['category', 'country', 'city'],
-          size: PAGE_SIZE,
-          clearAll: false,
-          jdsource: 'facets',
-          isSliderEnable: false,
-          pageId: 'page10',
-          siteType: 'external',
-          keywords: '',
-          global: cfg.country === 'global',
-          selected_fields: cfg.selectedFields,
-          locationData: {},
-        }),
-      });
+      let json;
+      try {
+        json = await ctx.fetchJson(cfg.widgetsApi, {
+          method: 'POST',
+          redirect: 'error',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({
+            lang: cfg.lang,
+            deviceType: 'desktop',
+            country: cfg.country,
+            pageName: 'search-results',
+            ddoKey: 'refineSearch',
+            sortBy: '',
+            subsearch: '',
+            from: page * PAGE_SIZE,
+            jobs: true,
+            counts: true,
+            all_fields: ['category', 'country', 'city'],
+            size: PAGE_SIZE,
+            clearAll: false,
+            jdsource: 'facets',
+            isSliderEnable: false,
+            pageId: 'page10',
+            siteType: 'external',
+            keywords: '',
+            global: cfg.country === 'global',
+            selected_fields: cfg.selectedFields,
+            locationData: {},
+          }),
+        });
+      } catch (e) {
+        if (jobs.length > 0) break; // keep what we've gathered so far
+        throw e;
+      }
       const { total: pageTotal, rows } = parseRefineSearch(json, cfg);
       if (total === null) total = pageTotal;
       if (rows.length === 0) break;
