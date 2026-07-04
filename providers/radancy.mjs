@@ -117,8 +117,14 @@ export default {
 
     for (let page = 1; page <= maxPages; page++) {
       if (page > 1) await wait(PAGE_DELAY_MS);
-      const html = await ctx.fetchText(`${listUrl}?p=${page}`, { headers: { accept: 'text/html' } });
-      const rows = parseResults(html, origin);
+      let rows;
+      try {
+        const html = await ctx.fetchText(`${listUrl}?p=${page}`, { headers: { accept: 'text/html' } });
+        rows = parseResults(html, origin);
+      } catch (e) {
+        if (jobs.length > 0) break; // keep what we've gathered so far
+        throw e;
+      }
       if (rows.length === 0) break; // past the last page
 
       let fresh = 0;
