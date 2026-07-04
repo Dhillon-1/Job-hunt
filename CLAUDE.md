@@ -279,7 +279,7 @@ These are two separate axes:
 2. User sets `language.modes_dir: modes/ja` in `config/profile.yml` → always use Japanese modes
 3. You detect a Japanese JD → suggest switching to Japanese modes
 
-**When NOT to switch market modes:** If the user applies to English-language roles, even at French, German, or Japanese companies, use the default English market modes unless `language.modes_dir` says otherwise. This does not override `language.output`; prose still follows `language.output`.
+**When NOT to switch market modes:** If the user applies to English-language roles, even at French, German, or Japanese companies, use the default English market modes unless the user explicitly requests a market mode in the current conversation or `language.modes_dir` says otherwise. This does not override `language.output`; prose still follows `language.output`.
 
 ### Skill Modes
 
