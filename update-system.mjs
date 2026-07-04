@@ -118,6 +118,7 @@ const SYSTEM_PATHS = [
   'prepare-application.mjs',
   'providers/',
   'seeds/',
+  'tests/',
   'doctor.mjs',
   'check-liveness.mjs',
   'liveness-core.mjs',
@@ -652,6 +653,36 @@ async function apply() {
       } catch {
         // File may not exist in remote (new additions), skip
       }
+    }
+
+    // tests/ is auto-discovered and EXECUTED (tests/**/*.test.mjs), so stale
+    // files left behind by upstream renames would run twice or crash the
+    // suite. `git checkout` never deletes upstream-removed files (see the
+    // limitation note in rollback below) — prune tracked extras against
+    // FETCH_HEAD. Only git-tracked files are removed: a user's untracked
+    // local experiments in tests/ are never touched.
+    try {
+      const remoteTests = new Set(
+        git('ls-tree', '-r', '--name-only', 'FETCH_HEAD', '--', 'tests/')
+          .split('\n').filter(Boolean).map((p) => p.replace(/\\/g, '/'))
+      );
+      // An empty set means FETCH_HEAD has no tests/ at all (older target, or
+      // ls-tree quietly returning nothing) — pruning against it would delete
+      // every local test file. Only prune when the remote actually ships tests/.
+      if (remoteTests.size > 0) {
+        const localTests = git('ls-files', '--', 'tests/').split('\n').filter(Boolean);
+        for (const f of localTests) {
+          if (!remoteTests.has(f.replace(/\\/g, '/'))) {
+            unlinkSync(join(ROOT, f));
+            // Raw path only: `updated` entries are reused as git pathspecs by
+            // revertPaths() and the scoped commit below.
+            updated.push(f);
+            console.log(`Pruned stale test file: ${f}`);
+          }
+        }
+      }
+    } catch {
+      // tests/ may not exist in older targets — nothing to prune.
     }
 
     const materializedSkillEntrypoints = ensureSkillEntrypoints(ROOT);
