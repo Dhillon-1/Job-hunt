@@ -1203,10 +1203,12 @@ try {
   fail(`scan.mjs formatPipelineOffer import failed: ${err.message}`);
 }
 
+let fixtureRoot = null;
+let originalCwd = process.cwd();
 try {
-  const { appendToPipeline } = await import(pathToFileURL(join(ROOT, 'scan.mjs')).href);
-  const fixtureRoot = mkdtempSync(join(tmpdir(), 'career-ops-missing-pipeline-'));
-  const originalCwd = process.cwd();
+  fixtureRoot = mkdtempSync(join(tmpdir(), 'career-ops-missing-pipeline-'));
+  process.env.CAREER_OPS_ROOT = fixtureRoot;
+  const { appendToPipeline } = await import(pathToFileURL(join(ROOT, 'scan.mjs')).href + '?cachebust=' + Date.now());
   try {
     mkdirSync(join(fixtureRoot, 'data'), { recursive: true });
     process.chdir(fixtureRoot);
@@ -1223,10 +1225,14 @@ try {
     }
   } finally {
     process.chdir(originalCwd);
-    rmSync(fixtureRoot, { recursive: true, force: true });
   }
 } catch (err) {
   fail(`scan.mjs fresh-install pipeline test crashed: ${err.message}`);
+} finally {
+  delete process.env.CAREER_OPS_ROOT;
+  if (fixtureRoot) {
+    rmSync(fixtureRoot, { recursive: true, force: true });
+  }
 }
 
 const scanMode = fileExists('modes/scan.md') ? readFile('modes/scan.md') : '';
@@ -11618,6 +11624,117 @@ try {
 
 } catch (e) {
   fail(`dassault provider tests crashed: ${e.message}`);
+}
+
+// ── 20. PATH RESOLUTION LAYER AND OVERRIDES ───────────────────
+
+console.log('\n20. Path resolution layer and overrides');
+
+try {
+  const { getCareerOpsRoot } = await import(pathToFileURL(join(ROOT, 'path-resolver.mjs')).href);
+
+  // 1. Unset env vars should resolve to codebase root (ROOT)
+  const originalRoot = process.env.CAREER_OPS_ROOT;
+  const originalDataDir = process.env.CAREER_OPS_DATA_DIR;
+  delete process.env.CAREER_OPS_ROOT;
+  delete process.env.CAREER_OPS_DATA_DIR;
+
+  try {
+    const defaultRoot = getCareerOpsRoot();
+    if (defaultRoot === ROOT) {
+      pass('getCareerOpsRoot() defaults to codebase root when environment variables are unset');
+    } else {
+      fail(`getCareerOpsRoot() returned ${defaultRoot}, expected ${ROOT}`);
+    }
+
+    // 2. CAREER_OPS_ROOT should override the resolved path
+    const testOverridePath = join(ROOT, 'test-override-path');
+    process.env.CAREER_OPS_ROOT = testOverridePath;
+    const overriddenRoot = getCareerOpsRoot();
+    if (overriddenRoot === testOverridePath) {
+      pass('getCareerOpsRoot() respects process.env.CAREER_OPS_ROOT override');
+    } else {
+      fail(`getCareerOpsRoot() returned ${overriddenRoot}, expected ${testOverridePath}`);
+    }
+    delete process.env.CAREER_OPS_ROOT;
+
+    // 3. CAREER_OPS_DATA_DIR should override the resolved path
+    process.env.CAREER_OPS_DATA_DIR = testOverridePath;
+    const overriddenDataDirRoot = getCareerOpsRoot();
+    if (overriddenDataDirRoot === testOverridePath) {
+      pass('getCareerOpsRoot() respects process.env.CAREER_OPS_DATA_DIR override');
+    } else {
+      fail(`getCareerOpsRoot() returned ${overriddenDataDirRoot}, expected ${testOverridePath}`);
+    }
+  } finally {
+    // Restore original env vars
+    if (originalRoot) process.env.CAREER_OPS_ROOT = originalRoot;
+    else delete process.env.CAREER_OPS_ROOT;
+
+    if (originalDataDir) process.env.CAREER_OPS_DATA_DIR = originalDataDir;
+    else delete process.env.CAREER_OPS_DATA_DIR;
+  }
+
+  // 4. Test doctor.mjs respects target directory or target override when CAREER_OPS_ROOT is set
+  const tempTarget = mkdtempSync(join(ROOT, 'co-temp-target-'));
+  try {
+    process.env.CAREER_OPS_ROOT = tempTarget;
+    const r = JSON.parse(run(NODE, ['doctor.mjs', '--json']) || '{}');
+    if (r.onboardingNeeded === true && r.missing.includes('cv.md')) {
+      pass('doctor.mjs respects CAREER_OPS_ROOT default root check');
+    } else {
+      fail(`doctor.mjs with CAREER_OPS_ROOT override failed: ${JSON.stringify(r)}`);
+    }
+  } finally {
+    delete process.env.CAREER_OPS_ROOT;
+  }
+
+  // 4b. Test doctor.mjs respects CAREER_OPS_DATA_DIR override
+  try {
+    process.env.CAREER_OPS_DATA_DIR = tempTarget;
+    const r = JSON.parse(run(NODE, ['doctor.mjs', '--json']) || '{}');
+    if (r.onboardingNeeded === true && r.missing.includes('cv.md')) {
+      pass('doctor.mjs respects CAREER_OPS_DATA_DIR override check');
+    } else {
+      fail(`doctor.mjs with CAREER_OPS_DATA_DIR override failed: ${JSON.stringify(r)}`);
+    }
+  } finally {
+    delete process.env.CAREER_OPS_DATA_DIR;
+    rmSync(tempTarget, { recursive: true, force: true });
+  }
+
+  // 5. Test normalize-statuses respects CAREER_OPS_ROOT and does not touch main repo tracker
+  const tempRoot = mkdtempSync(join(ROOT, 'co-temp-root-'));
+  const tempTrackerDir = join(tempRoot, 'data');
+  mkdirSync(tempTrackerDir, { recursive: true });
+  const tempTracker = join(tempTrackerDir, 'applications.md');
+  const dummyContent = `
+# Applications
+
+| # | Date | Company | Role | Score | Status | PDF | Report | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 2026-07-01 | TestCo | Engineer | 4.0 | **Applied** | ❌ | - | - |
+`;
+  writeFileSync(tempTracker, dummyContent, 'utf-8');
+
+
+  try {
+    process.env.CAREER_OPS_ROOT = tempRoot;
+    run(NODE, ['normalize-statuses.mjs']);
+    const updated = readFileSync(tempTracker, 'utf-8');
+    if (updated.includes('| Applied |') && !updated.includes('**Applied**')) {
+      pass('normalize-statuses.mjs respects CAREER_OPS_ROOT and modifies the correct tracker file');
+    } else {
+      fail(`normalize-statuses.mjs did not modify target tracker correctly, content: ${updated}`);
+    }
+
+  } finally {
+    delete process.env.CAREER_OPS_ROOT;
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+
+} catch (e) {
+  fail(`Path resolution layer test crashed: ${e.message}`);
 }
 
 // ── SUMMARY ─────────────────────────────────────────────────────
