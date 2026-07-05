@@ -935,14 +935,20 @@ for (const skillPath of ['.claude/skills/career-ops/SKILL.md', '.agents/skills/c
     continue;
   }
   const skill = readFile(skillPath);
+  const sharedModeOrder = skill.indexOf('modes/_shared.md` + `modes/_profile.md` (if exists) + `modes/_custom.md` (if exists) + `modes/{mode}.md');
+  const standaloneModeOrder = skill.indexOf('modes/_profile.md` (if exists) + `modes/_custom.md` (if exists) + `modes/{mode}.md');
+  const delegatedModeOrder = skill.indexOf('[content of modes/_profile.md if exists]\\n\\n[content of modes/_custom.md if exists]\\n\\n[content of modes/{mode}.md]');
 
   if (
     skill.includes('modes/_custom.md') &&
-    skill.includes('[content of modes/_custom.md if exists]')
+    skill.includes('[content of modes/_custom.md if exists]') &&
+    sharedModeOrder !== -1 &&
+    standaloneModeOrder !== -1 &&
+    delegatedModeOrder !== -1
   ) {
-    pass(`${skillPath} loads modes/_custom.md for direct and delegated modes`);
+    pass(`${skillPath} loads modes/_custom.md after _profile.md and before mode files`);
   } else {
-    fail(`${skillPath} does not load modes/_custom.md for career-ops modes (#1388)`);
+    fail(`${skillPath} does not load modes/_custom.md in the required _profile → _custom → mode order (#1388)`);
   }
 }
 
