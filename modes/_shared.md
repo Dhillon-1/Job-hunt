@@ -92,6 +92,8 @@ Classify every offer into one of these types (or hybrid of 2):
 
 After detecting archetype, read `modes/_profile.md` for the user's specific framing and proof points for that archetype.
 
+---
+
 ## Global Rules
 
 ### NEVER
