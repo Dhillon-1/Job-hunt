@@ -11955,6 +11955,151 @@ try {
   fail(`dassault provider tests crashed: ${e.message}`);
 }
 
+console.log('\n64. Provider — tkms (filter/query JSON API)');
+try {
+  const tkms = (await import(pathToFileURL(join(ROOT, 'providers/tkms.mjs')).href)).default;
+  const { resolveConfig: tkConfig, slugify: tkSlug, parseTkmsDate, tkmsLocation, parseQuery } =
+    await import(pathToFileURL(join(ROOT, 'providers/tkms.mjs')).href);
+
+  if (tkms.id === 'tkms') pass('tkms.id is "tkms"');
+  else fail(`tkms.id is ${JSON.stringify(tkms.id)}`);
+
+  const tkCfg = tkConfig({ api: 'https://jobs.tkmsgroup.com/en', tkms: { subclient: 'tkms', locale: 'en' } });
+  if (tkCfg && tkCfg.queryApi === 'https://jobs.tkmsgroup.com/api/filter/query' && tkCfg.subclient === 'tkms' && tkCfg.locale === 'en') {
+    pass('tkms.resolveConfig() parses host, subclient, locale');
+  } else {
+    fail(`tkms.resolveConfig() wrong: ${JSON.stringify(tkCfg)}`);
+  }
+  if (tkms.detect({ careers_url: 'https://evil.com/x.jobs.tkmsgroup.com' }) === null && tkms.detect({ careers_url: 'https://jobs.tkmsgroup.com.evil.com/x' }) === null) {
+    pass('tkms.detect() rejects spoofed hosts');
+  } else {
+    fail('tkms.detect() should reject spoofed hosts');
+  }
+
+  if (tkSlug('Systemingenieur IT (m/w/d)') === 'Systemingenieur-IT-m-w-d') pass('tkms.slugify() builds a clean slug');
+  else fail(`tkms.slugify() wrong: ${tkSlug('Systemingenieur IT (m/w/d)')}`);
+
+  if (parseTkmsDate({ postingDate_timestamp: 1783029600 }) === 1783029600000) pass('tkms.parseTkmsDate() prefers the epoch-seconds timestamp');
+  else fail('tkms.parseTkmsDate() timestamp wrong');
+  if (parseTkmsDate({ postingDate: '2026-07-02T22:00:00' }) === Date.parse('2026-07-02T22:00:00Z')) pass('tkms.parseTkmsDate() falls back to the ISO stamp (as UTC)');
+  else fail('tkms.parseTkmsDate() ISO fallback wrong');
+
+  if (tkmsLocation({ locations: [{ cityState: 'Kiel, Schleswig-Holstein' }, { cityState: 'Emden, Lower Saxony' }] }) === 'Kiel, Schleswig-Holstein / Emden, Lower Saxony') pass('tkms.tkmsLocation() joins the locations array');
+  else fail('tkms.tkmsLocation() array join wrong');
+  if (tkmsLocation({ city: 'Kiel', country: 'Germany' }) === 'Kiel, Germany') pass('tkms.tkmsLocation() falls back to flat city/country');
+  else fail('tkms.tkmsLocation() flat fallback wrong');
+
+  // parseQuery — id/title required; URL from origin+locale+slug+id.
+  const tkJson = { totalHits: 330, nextPage: 1, jobs: [
+    { data: { id: '964694', title: 'Schiffbauer (m/w/d)', city: 'Kiel', country: 'Germany', postingDate_timestamp: 1783029600, locations: [{ cityState: 'Kiel, Schleswig-Holstein' }] } },
+    { data: { id: '', title: 'No id' } },
+    { data: { id: '5', title: '' } },
+  ] };
+  const { total: tkTotal, nextPage: tkNext, rows: tkRows } = parseQuery(tkJson, { origin: 'https://jobs.tkmsgroup.com', locale: 'en' });
+  if (tkTotal === 330 && tkNext === 1 && tkRows.length === 1) pass('tkms.parseQuery() reads total/nextPage and drops id/title-less records');
+  else fail(`tkms.parseQuery() wrong: total=${tkTotal} next=${tkNext} rows=${tkRows.length}`);
+  if (tkRows[0]?.url === 'https://jobs.tkmsgroup.com/en/job/Schiffbauer-m-w-d/964694') pass('tkms.parseQuery() builds {origin}/{locale}/job/{slug}/{id}');
+  else fail(`tkms.parseQuery() url wrong: ${JSON.stringify(tkRows[0]?.url)}`);
+
+  // fetch — paginates by page until nextPage===null, dedups, sends subclient.
+  const tkPage = (ids, next) => ({ totalHits: 40, nextPage: next, jobs: ids.map((i) => ({ data: { id: String(i), title: `Job ${i}`, city: 'Kiel', country: 'Germany' } })) });
+  const tkPages = [tkPage([1, 2], 1), tkPage([2, 3], null)];
+  let tkCalls = 0;
+  let tkSawSub = null;
+  const tkCtx = { sleep: async () => {}, fetchJson: async (url, opts) => { const b = JSON.parse(opts.body); tkSawSub = b.subclient; if (b.page !== tkCalls) throw new Error('bad page'); return tkPages[tkCalls++] ?? tkPage([], null); } };
+  const tkJobs = await tkms.fetch({ name: 'TKMS', api: 'https://jobs.tkmsgroup.com/en' }, tkCtx);
+  if (tkJobs.length === 3 && tkCalls === 2 && tkSawSub === 'tkms') pass('tkms.fetch() paginates via page/nextPage, dedups, sends subclient');
+  else fail(`tkms.fetch() returned ${tkJobs.length} jobs after ${tkCalls} calls (sub=${tkSawSub})`);
+} catch (e) {
+  fail(`tkms provider tests crashed: ${e.message}`);
+}
+
+console.log('\n65. Provider — hecklerkoch (SSR Stellenangebote parser)');
+try {
+  const hk = (await import(pathToFileURL(join(ROOT, 'providers/hecklerkoch.mjs')).href)).default;
+  const { resolveListUrl: hkListUrl, parseListing } = await import(pathToFileURL(join(ROOT, 'providers/hecklerkoch.mjs')).href);
+
+  if (hk.id === 'hecklerkoch') pass('hecklerkoch.id is "hecklerkoch"');
+  else fail(`hecklerkoch.id is ${JSON.stringify(hk.id)}`);
+
+  if (hkListUrl({ careers_url: 'https://www.heckler-koch.com/en/Career' }) === 'https://www.heckler-koch.com/de/Karriere/Stellenangebote') pass('hecklerkoch.resolveListUrl() defaults to the Stellenangebote list');
+  else fail(`hecklerkoch.resolveListUrl() default wrong: ${hkListUrl({ careers_url: 'https://www.heckler-koch.com/en/Career' })}`);
+  if (hk.detect({ careers_url: 'https://evil.com/x.heckler-koch.com' }) === null && hk.detect({ careers_url: 'https://heckler-koch.com.evil.com/x' }) === null) {
+    pass('hecklerkoch.detect() rejects spoofed hosts');
+  } else {
+    fail('hecklerkoch.detect() should reject spoofed hosts');
+  }
+
+  // parseListing — anchor on the jobposting/{hash} link, read the <h3> title.
+  const hkCard = (hash, title) =>
+    `<a to="[object Object]" href="https://karriere.heckler-koch.com/jobposting/${hash}" target="_blank" rel="noreferrer" class="group flex"><div class="text-secondary font-medium"><p> Produktion | Direkteinstieg </p><h3 class="text-lg md:text-2xl">${title}</h3></div><i class="pl-4 icon-chevron"></i></a>`;
+  const hkHtml = '<html>' + hkCard('d1be4446a082dd289578456f38fb82473beedb350', 'Maschineneinrichter (m/w/d) - Fr&#228;sen') + hkCard('ba2bf2265bc08d4d5df5993b33a0f4d05e4bd7ed0', 'Werkstudent Arbeitssicherheit (m/w/d)') + '</html>';
+  const hkRows = parseListing(hkHtml);
+  if (hkRows.length === 2) pass('hecklerkoch.parseListing() yields one row per jobposting link');
+  else fail(`hecklerkoch.parseListing() returned ${hkRows.length}, expected 2`);
+  if (hkRows[0]?.title === 'Maschineneinrichter (m/w/d) - Fräsen' && hkRows[0]?.url === 'https://karriere.heckler-koch.com/jobposting/d1be4446a082dd289578456f38fb82473beedb350') {
+    pass('hecklerkoch.parseListing() decodes the title and keeps the jobposting URL/id');
+  } else {
+    fail(`hecklerkoch.parseListing() row wrong: ${JSON.stringify(hkRows[0])}`);
+  }
+  if (parseListing('<html>no jobs</html>').length === 0 && parseListing(undefined).length === 0) pass('hecklerkoch.parseListing() returns [] for job-less / non-string input');
+  else fail('hecklerkoch.parseListing() should return [] without jobs');
+
+  // fetch — single request, jobs normalized (location empty by design).
+  const hkJobs = await hk.fetch({ name: 'Heckler & Koch', api: 'https://www.heckler-koch.com/de/Karriere/Stellenangebote' }, { fetchText: async () => hkHtml });
+  if (hkJobs.length === 2 && hkJobs[0].company === 'Heckler & Koch' && hkJobs[0].location === '') pass('hecklerkoch.fetch() returns normalized jobs from one request');
+  else fail(`hecklerkoch.fetch() wrong: ${JSON.stringify(hkJobs)}`);
+} catch (e) {
+  fail(`hecklerkoch provider tests crashed: ${e.message}`);
+}
+
+console.log('\n66. Provider — deutschebahn (db.jobs search-fragment parser)');
+try {
+  const db = (await import(pathToFileURL(join(ROOT, 'providers/deutschebahn.mjs')).href)).default;
+  const { resolveConfig: dbConfig, parseHits: dbParseHits } = await import(pathToFileURL(join(ROOT, 'providers/deutschebahn.mjs')).href);
+
+  if (db.id === 'deutschebahn') pass('deutschebahn.id is "deutschebahn"');
+  else fail(`deutschebahn.id is ${JSON.stringify(db.id)}`);
+
+  // resolveConfig — pins the search id from the URL, defaults when absent.
+  const dbCfg = dbConfig({ api: 'https://db.jobs/service/search/de-de/5441588' });
+  if (dbCfg && dbCfg.searchBase === 'https://db.jobs/service/search/de-de/5441588') pass('deutschebahn.resolveConfig() pins the search id from the URL');
+  else fail(`deutschebahn.resolveConfig() wrong: ${JSON.stringify(dbCfg)}`);
+  if (db.detect({ careers_url: 'https://evil.com/x.db.jobs' }) === null && db.detect({ careers_url: 'https://db.jobs.evil.com/x' }) === null) {
+    pass('deutschebahn.detect() rejects spoofed hosts');
+  } else {
+    fail('deutschebahn.detect() should reject spoofed hosts');
+  }
+
+  // parseHits — the real markup shape: an <a class="m-search-hit" data-job-id>
+  // wrapping the title span and an Arbeitsort <li>.
+  const dbHit = (id, title, loc) =>
+    `<div class="o-searchpage__item o-searchpage__item--careers"><a href="/de-de/Suche/${title.replace(/[^A-Za-z]+/g, '-')}-1396${id}?jobId=${id}" aria-label="Zum Stellenangebot" class="m-search-hit" data-job-id="${id}" data-unpub-external-date="31.12.2026"><header class="m-search-hit__header"><h3 class="m-search-hit__title"><span class="m-search-hit__title-text" > ${title} </span><span class="m-search-hit__badge">neu</span></h3></header><ul class="m-search-hit__items"><li class="m-search-hit__item"><i class="g-ficon" aria-label="Arbeitsort"></i> ${loc} </li><li class="m-search-hit__item"><i aria-label="Arbeitgeber:in"></i> DB InfraGO AG </li></ul></a></div>`;
+  const dbHtml = '<html>' + dbHit('630365', 'Teilprojektleiter:in Tunnel / Logistik', 'München, Deutschland') + dbHit('631112', 'Bauleiter:in Vegetation', 'Koblenz, Deutschland') + '</html>';
+  const dbRows = dbParseHits(dbHtml, 'https://db.jobs');
+  if (dbRows.length === 2) pass('deutschebahn.parseHits() yields one row per m-search-hit anchor');
+  else fail(`deutschebahn.parseHits() returned ${dbRows.length}, expected 2`);
+  if (dbRows[0]?.title === 'Teilprojektleiter:in Tunnel / Logistik' && dbRows[0]?.location === 'München, Deutschland') pass('deutschebahn.parseHits() extracts the title span and the Arbeitsort location');
+  else fail(`deutschebahn.parseHits() fields wrong: ${JSON.stringify(dbRows[0])}`);
+  if (dbRows[0]?.url === 'https://db.jobs/de-de/Suche/Teilprojektleiter-in-Tunnel-Logistik-1396630365?jobId=630365') pass('deutschebahn.parseHits() builds the absolute posting URL');
+  else fail(`deutschebahn.parseHits() url wrong: ${JSON.stringify(dbRows[0]?.url)}`);
+  if (dbParseHits('<html>no hits</html>', 'https://db.jobs').length === 0 && dbParseHits(undefined, 'https://db.jobs').length === 0) pass('deutschebahn.parseHits() returns [] for hit-less / non-string input');
+  else fail('deutschebahn.parseHits() should return [] without hits');
+
+  // fetch — paginates ?pageNum=N, stops on the first no-fresh-ids page.
+  const dbPages = [dbHtml, '<html>' + dbHit('700000', 'C', 'Berlin, Deutschland') + '</html>', '<html></html>'];
+  let dbCalls = 0;
+  const dbSeen = [];
+  const dbCtx = { sleep: async () => {}, fetchText: async (url) => { dbSeen.push(url); return dbPages[dbCalls++] ?? '<html></html>'; } };
+  const dbJobs = await db.fetch({ name: 'Deutsche Bahn', api: 'https://db.jobs/service/search/de-de/5441588' }, dbCtx);
+  if (dbJobs.length === 3 && dbCalls === 3) pass('deutschebahn.fetch() paginates and stops on the first empty page');
+  else fail(`deutschebahn.fetch() returned ${dbJobs.length} jobs after ${dbCalls} calls`);
+  if (dbSeen[0]?.includes('pageNum=0') && dbSeen[1]?.includes('pageNum=1')) pass('deutschebahn.fetch() pages via pageNum=N (0-based)');
+  else fail(`deutschebahn.fetch() paged wrong: ${JSON.stringify(dbSeen.map((u) => u.match(/pageNum=\d+/)?.[0]))}`);
+} catch (e) {
+  fail(`deutschebahn provider tests crashed: ${e.message}`);
+}
+
 console.log('\n60. Provider — beesite (milch & zucker GJB search API)');
 try {
   const beesite = (await import(pathToFileURL(join(ROOT, 'providers/beesite.mjs')).href)).default;
