@@ -92,6 +92,11 @@ cv:
   # The ID starts with "D" and is 11 characters long.
   # canva_resume_design_id: "DAxxxxxxxxx"
 
+# Optional user-owned LaTeX CV for `/career-ops latex-tex` (opt-in tailoring in place).
+# cv.md remains the default source of truth for evaluations and auto-pipeline.
+# latex:
+#   source: resume.tex
+
 # ── Cover Letter Settings ──────────────────────────────────────────────────
 #
 # Used by `/career-ops cover` and the cover letter sub-flow in `/career-ops pdf`.
