@@ -1182,6 +1182,23 @@ if (
   fail('oferta missing geo-mismatch cross-check of location field vs JD body (#1433)');
 }
 
+const batchPrompt = readFile('batch/batch-prompt.md');
+if (
+  batchPrompt.includes('Company type classification (required)') &&
+  batchPrompt.includes('actual contract / hiring entity') &&
+  batchPrompt.includes('Compensation reliability (required)') &&
+  batchPrompt.includes('Advertised range') &&
+  batchPrompt.includes('Likely guaranteed base') &&
+  batchPrompt.includes('Variable / conditional components') &&
+  batchPrompt.includes('Expected stable cash') &&
+  batchPrompt.includes('Always include 3-6 HR verification questions') &&
+  batchPrompt.includes('Do not present advertised compensation as real take-home pay')
+) {
+  pass('batch workers inherit company-type compensation reliability checks');
+} else {
+  fail('batch prompt missing company-type compensation reliability checks');
+}
+
 const pipelineMode = readFile('modes/pipeline.md');
 if (
   pipelineMode.includes('## Liveness sweep') &&
